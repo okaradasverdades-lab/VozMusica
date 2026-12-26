@@ -4,6 +4,13 @@ Aplicativo Android nativo (Kotlin + Jetpack Compose) e motor de IA em Python (Fa
 
 Sem redes sociais, sem streaming, sem anúncios e sem processamento simulado.
 
+## Download Direto do APK (Android 5.0–16)
+
+- **[Baixar VozMusica-1.0.0-debug.apk (41 MB)](https://github.com/okaradasverdades-lab/VozMusica/raw/main/releases/VozMusica-1.0.0-debug.apk)**
+- **Página do arquivo**: [releases/VozMusica-1.0.0-debug.apk](https://github.com/okaradasverdades-lab/VozMusica/blob/main/releases/VozMusica-1.0.0-debug.apk)
+- **SHA-256**: `d154a6541ced79590c177951e8d1333cf6f53a719383e721982ddbfeba366574`
+- **Arquiteturas**: universal (`arm64-v8a`, `armeabi-v7a`, `x86_64`)
+
 ## Estrutura do Projeto
 
 - `android/` — Aplicativo Android (`minSdk = 21` / Android 5.0 até `targetSdk = 36` / Android 16)
