@@ -1,0 +1,22 @@
+# Full AI Voice Conversion & Source Separation Stack (Cloud GPU / Workstation)
+-r requirements-core.txt
+
+# Deep Learning & Audio Separation
+torch>=2.4.0
+torchaudio>=2.4.0
+demucs>=4.0.1
+einops>=0.8.0
+
+# Pitch (F0) Extraction & Audio Analysis
+librosa>=0.10.2
+torchcrepe>=0.0.23
+praat-parselmouth>=0.4.5
+pyloudnorm>=0.1.1
+
+# RVC v2 / Retrieval / Inference Acceleration
+faiss-cpu>=1.8.0
+onnxruntime>=1.19.0
+fairseq>=0.12.2; python_version < "3.12"
+transformers>=4.44.0
+huggingface-hub>=0.25.0
+safetensors>=0.4.5

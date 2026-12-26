@@ -1,0 +1,28 @@
+services:
+  vozmusica-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: vozmusica-api
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      - VOZMUSICA_DATA_DIR=/app/data
+      - VOZMUSICA_MODELS_DIR=/app/models
+      - VOZMUSICA_SEPARATOR_MODEL=htdemucs_ft
+      - VOZMUSICA_F0_METHOD=rmvpe
+      - VOZMUSICA_CONVERSION_ENGINE=rvc_v2
+      - VOZMUSICA_DEVICE=auto
+      - VOZMUSICA_MP3_BITRATE=320k
+      - VOZMUSICA_WAV_SUBTYPE=PCM_24
+    volumes:
+      - ./data:/app/data
+      - ./models:/app/models
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
