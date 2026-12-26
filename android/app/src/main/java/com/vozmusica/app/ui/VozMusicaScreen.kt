@@ -26,15 +26,17 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudDone
-import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.AlertDialog
@@ -71,13 +73,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vozmusica.app.audio.AudioUriHelper
 import com.vozmusica.app.audio.StemTrack
+import com.vozmusica.app.data.local.LocalVoiceSample
 import com.vozmusica.app.ui.theme.StudioAmber
 import com.vozmusica.app.ui.theme.StudioBorder
 import com.vozmusica.app.ui.theme.StudioCard
@@ -99,9 +101,13 @@ fun VozMusicaScreen(
     onPickSong: () -> Unit,
     onCreateVoice: (String) -> Unit,
     onSelectVoice: (String) -> Unit,
+    onDeleteLocalVoice: (String) -> Unit,
+    onPlayLocalSample: (LocalVoiceSample) -> Unit,
     onToggleRecord: () -> Unit,
     onPickVoiceSample: () -> Unit,
     onPickVoiceModel: () -> Unit,
+    onPickOnnxModel: () -> Unit,
+    onOpenColabGpu: () -> Unit,
     onPitchChange: (Int) -> Unit,
     onIndexRateChange: (Float) -> Unit,
     onRmsMixChange: (Float) -> Unit,
@@ -115,6 +121,7 @@ fun VozMusicaScreen(
     onExportMp3: () -> Unit,
     onExportWav24: () -> Unit,
     onExportWav16: () -> Unit,
+    onExportLocalRecording: () -> Unit,
     onSaveServerConfig: (String, String) -> Unit,
     onRefreshServer: () -> Unit,
     onDismissMessages: () -> Unit
@@ -129,6 +136,7 @@ fun VozMusicaScreen(
         topBar = {
             StudioTopBar(
                 serverConnected = state.serverConnected,
+                localReady = state.localModelsStatus?.readyForOfflineAiConversion == true,
                 statusText = state.serverStatusText,
                 onOpenSettings = { showServerDialog = true }
             )
@@ -146,21 +154,12 @@ fun VozMusicaScreen(
                 .padding(innerPadding)
                 .padding(horizontal = 16.dp)
         ) {
-            // Banners de feedback claros e discretos
             state.errorMessage?.let { msg ->
-                BannerCard(
-                    text = msg,
-                    accent = StudioRed,
-                    onDismiss = onDismissMessages
-                )
+                BannerCard(text = msg, accent = StudioRed, onDismiss = onDismissMessages)
                 Spacer(Modifier.height(10.dp))
             }
             state.infoMessage?.let { msg ->
-                BannerCard(
-                    text = msg,
-                    accent = StudioEmerald,
-                    onDismiss = onDismissMessages
-                )
+                BannerCard(text = msg, accent = StudioEmerald, onDismiss = onDismissMessages)
                 Spacer(Modifier.height(10.dp))
             }
             state.busyMessage?.let { msg ->
@@ -186,6 +185,8 @@ fun VozMusicaScreen(
                     state,
                     onCreateVoice,
                     onSelectVoice,
+                    onDeleteLocalVoice,
+                    onPlayLocalSample,
                     onToggleRecord,
                     onPickVoiceSample,
                     onPickVoiceModel
@@ -198,10 +199,12 @@ fun VozMusicaScreen(
                     onProtectChange,
                     onReverbChange,
                     onStartConversion,
-                    onCancelConversion
+                    onCancelConversion,
+                    onOpenColabGpu,
+                    onPickOnnxModel
                 )
                 AppTab.LISTEN -> ListenTab(state, onSwitchStem, onTogglePlay, onSeek)
-                AppTab.EXPORT -> ExportTab(state, onExportMp3, onExportWav24, onExportWav16)
+                AppTab.EXPORT -> ExportTab(state, onExportMp3, onExportWav24, onExportWav16, onExportLocalRecording)
             }
         }
     }
@@ -211,9 +214,23 @@ fun VozMusicaScreen(
             currentUrl = state.serverUrl,
             currentApiKey = state.apiKey,
             deviceSummary = state.deviceReport?.let {
-                "Android ${it.androidVersion} (API ${it.apiLevel}) • ${it.primaryAbi} • ${it.totalRamMb} MB RAM\n${it.reason}"
+                "Android ${it.androidVersion} (API ${it.apiLevel}) • ${it.primaryAbi} • ${it.totalRamMb} MB RAM"
+            } ?: "",
+            localModelsSummary = state.localModelsStatus?.let { m ->
+                "Modelos ONNX no aparelho: HuBERT=${if (m.hasHubertOnnx) "OK" else "falta"}, " +
+                    "RMVPE=${if (m.hasRmvpeOnnx) "OK" else "falta"}, " +
+                    "Separador=${if (m.hasSeparatorOnnx) "OK" else "falta"}, " +
+                    "Vozes=${m.installedVoiceModels.size} (%.1f MB)".format(m.totalSizeMb)
             } ?: "",
             missingComponents = state.capabilities?.missingComponents ?: emptyList(),
+            onOpenColab = {
+                showServerDialog = false
+                onOpenColabGpu()
+            },
+            onImportOnnx = {
+                showServerDialog = false
+                onPickOnnxModel()
+            },
             onDismiss = { showServerDialog = false },
             onSave = { url, key ->
                 onSaveServerConfig(url, key)
@@ -227,6 +244,7 @@ fun VozMusicaScreen(
 @Composable
 private fun StudioTopBar(
     serverConnected: Boolean,
+    localReady: Boolean,
     statusText: String,
     onOpenSettings: () -> Unit
 ) {
@@ -256,9 +274,9 @@ private fun StudioTopBar(
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
-                    imageVector = if (serverConnected) Icons.Rounded.CloudDone else Icons.Rounded.CloudOff,
+                    imageVector = if (serverConnected) Icons.Rounded.CloudDone else Icons.Rounded.Smartphone,
                     contentDescription = null,
-                    tint = if (serverConnected) StudioEmerald else StudioAmber,
+                    tint = if (serverConnected || localReady) StudioEmerald else StudioAmber,
                     modifier = Modifier.size(13.dp)
                 )
                 Spacer(Modifier.width(5.dp))
@@ -326,7 +344,7 @@ private fun SongTab(
         item {
             SectionHeader(
                 title = "Importar Música",
-                subtitle = "Escolha a faixa original (MP3, WAV, FLAC, M4A ou OGG). O instrumental será preservado 100% intacto."
+                subtitle = "Escolha a faixa original (MP3, WAV, FLAC, M4A ou OGG). O app lê e analisa a forma de onda localmente."
             )
         }
         item {
@@ -366,6 +384,20 @@ private fun SongTab(
                             fontSize = 12.sp
                         )
                     }
+                    if (state.isExtractingWaveform) {
+                        Spacer(Modifier.height(10.dp))
+                        Text("Lendo forma de onda real...", color = StudioAmber, fontSize = 11.sp)
+                    } else if (state.waveformBars.isNotEmpty()) {
+                        Spacer(Modifier.height(12.dp))
+                        WaveformBarPreview(
+                            bars = state.waveformBars,
+                            progress = 0f,
+                            isConverted = false,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(46.dp)
+                        )
+                    }
                     Spacer(Modifier.height(16.dp))
                     Button(
                         onClick = onPickSong,
@@ -395,7 +427,7 @@ private fun SongTab(
         item {
             state.deviceReport?.let { rep ->
                 StudioCardContainer {
-                    Text("Execução Inteligente", color = StudioTextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                    Text("Execução no Aparelho", color = StudioTextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                     Spacer(Modifier.height(4.dp))
                     Text(
                         text = "Android ${rep.androidVersion} (API ${rep.apiLevel}) • ${rep.primaryAbi} • ${rep.totalRamMb} MB RAM",
@@ -403,7 +435,12 @@ private fun SongTab(
                         fontSize = 12.sp
                     )
                     Spacer(Modifier.height(4.dp))
-                    Text(rep.reason, color = StudioTextSecondary, fontSize = 12.sp)
+                    Text(
+                        text = "Gravação WAV, análise F0/SNR, forma de onda e reprodução funcionam 100% offline. " +
+                            "Para conversão neural pesada (Demucs + RVC v2), use modelos ONNX locais ou GPU grátis no Colab.",
+                        color = StudioTextSecondary,
+                        fontSize = 12.sp
+                    )
                 }
             }
         }
@@ -415,6 +452,8 @@ private fun VoiceTab(
     state: MainUiState,
     onCreateVoice: (String) -> Unit,
     onSelectVoice: (String) -> Unit,
+    onDeleteLocalVoice: (String) -> Unit,
+    onPlayLocalSample: (LocalVoiceSample) -> Unit,
     onToggleRecord: () -> Unit,
     onPickVoiceSample: () -> Unit,
     onPickVoiceModel: () -> Unit
@@ -429,7 +468,7 @@ private fun VoiceTab(
         item {
             SectionHeader(
                 title = "Cadastrar Minha Voz",
-                subtitle = "Grave frases limpas ou importe gravações da sua voz para criar um perfil fiel e natural."
+                subtitle = "Funciona 100% offline: grave frases limpas, analise seu alcance vocal (F0/SNR) e ouça suas amostras."
             )
         }
         item {
@@ -462,9 +501,8 @@ private fun VoiceTab(
         }
         item {
             StudioCardContainer {
-                Text("Gravação no Microfone (44.1 kHz WAV)", color = StudioTextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                Text("Gravação Vocal Offline (44.1 kHz WAV)", color = StudioTextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                 Spacer(Modifier.height(10.dp))
-                // Medidor de nível em tempo real
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -494,10 +532,10 @@ private fun VoiceTab(
                         "Gravando: %.1fs • %.0f dBFS %s".format(
                             tel.elapsedSec,
                             tel.rmsDbfs,
-                            if (tel.isClipping) "• ALTO (CLIPPING)" else ""
+                            if (tel.isClipping) "• CLIPPING" else ""
                         )
                     } else {
-                        "Pronto para gravar em ambiente silencioso"
+                        "Toque em Gravar para capturar sua voz (salva localmente no aparelho)"
                     },
                     color = if (tel.isClipping) StudioRed else StudioTextSecondary,
                     fontSize = 12.sp
@@ -528,28 +566,25 @@ private fun VoiceTab(
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(12.dp)
                     ) {
-                        Text("Importar Áudio")
+                        Text("Importar WAV")
                     }
                 }
                 Spacer(Modifier.height(8.dp))
-                TextButton(
-                    onClick = onPickVoiceModel,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Vincular modelo RVC treinado (.pth / .onnx)", color = StudioVioletLight, fontSize = 12.sp)
+                TextButton(onClick = onPickVoiceModel, modifier = Modifier.fillMaxWidth()) {
+                    Text("Importar modelo vocal (.onnx local ou .pth no servidor)", color = StudioVioletLight, fontSize = 12.sp)
                 }
             }
         }
-        if (state.voices.isNotEmpty()) {
+        if (state.localVoices.isNotEmpty()) {
             item {
                 Text(
-                    "Perfis Cadastrados",
+                    "Perfis Salvos no Celular",
                     color = StudioTextSecondary,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium
                 )
             }
-            items(state.voices, key = { it.voiceId }) { voice ->
+            items(state.localVoices, key = { it.voiceId }) { voice ->
                 val selected = voice.voiceId == state.selectedVoiceId
                 Card(
                     modifier = Modifier
@@ -562,26 +597,60 @@ private fun VoiceTab(
                         color = if (selected) StudioViolet else StudioBorder
                     )
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = if (voice.hasRvcModel) Icons.Rounded.CheckCircle else Icons.Rounded.Mic,
-                            contentDescription = null,
-                            tint = if (voice.hasRvcModel) StudioEmerald else StudioAmber
-                        )
-                        Spacer(Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(voice.name, color = StudioTextPrimary, fontWeight = FontWeight.SemiBold)
-                            Text(
-                                text = "${voice.sampleCount} amostras (${voice.totalDurationSec.toInt()}s) • " +
-                                    if (voice.hasRvcModel) "Modelo RVC pronto" else "Aguardando .pth/.onnx",
-                                color = StudioTextSecondary,
-                                fontSize = 12.sp
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = if (voice.hasLocalModel) Icons.Rounded.CheckCircle else Icons.Rounded.Mic,
+                                contentDescription = null,
+                                tint = if (voice.hasLocalModel) StudioEmerald else StudioAmber
                             )
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(voice.name, color = StudioTextPrimary, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    text = "${voice.sampleCount} amostras (%.1fs)".format(voice.totalDurationSec) +
+                                        if (voice.hasLocalModel) " • ONNX local pronto" else " • Análise offline concluída",
+                                    color = StudioTextSecondary,
+                                    fontSize = 12.sp
+                                )
+                            }
+                            IconButton(onClick = { onDeleteLocalVoice(voice.voiceId) }) {
+                                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Remover perfil", tint = StudioTextSecondary)
+                            }
+                        }
+                        if (selected && voice.samples.isNotEmpty()) {
+                            Spacer(Modifier.height(8.dp))
+                            voice.samples.forEach { sample ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(Color(0xFF101420))
+                                        .clickable { onPlayLocalSample(sample) }
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Rounded.PlayArrow, contentDescription = "Ouvir", tint = StudioVioletLight, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(sample.filename, color = StudioTextPrimary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(
+                                            text = "%.1fs • Tom: %s (%.0f Hz) • SNR %.0f dB".format(
+                                                sample.durationSec,
+                                                sample.vocalRangeLabel,
+                                                sample.medianF0Hz,
+                                                sample.snrDb
+                                            ),
+                                            color = if (sample.qualityOk) StudioEmerald else StudioAmber,
+                                            fontSize = 11.sp
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.height(6.dp))
+                            }
                         }
                     }
                 }
@@ -600,14 +669,17 @@ private fun ConvertTab(
     onProtectChange: (Float) -> Unit,
     onReverbChange: (Boolean) -> Unit,
     onStartConversion: () -> Unit,
-    onCancelConversion: () -> Unit
+    onCancelConversion: () -> Unit,
+    onOpenColabGpu: () -> Unit,
+    onPickOnnxModel: () -> Unit
 ) {
     val activeJob = state.activeJob
     val isRunning = activeJob?.status in listOf(
         "queued", "validating", "separating", "extracting_pitch",
         "converting_voice", "recombining", "exporting"
     )
-    val selectedVoice = state.voices.firstOrNull { it.voiceId == state.selectedVoiceId }
+    val selectedVoiceName = state.localVoices.firstOrNull { it.voiceId == state.selectedVoiceId }?.name
+        ?: state.voices.firstOrNull { it.voiceId == state.selectedVoiceId }?.name
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -616,14 +688,47 @@ private fun ConvertTab(
         item {
             SectionHeader(
                 title = "Converter Voz",
-                subtitle = "Pipeline neural: Separação Demucs → Pitch F0 (RMVPE) → Conversão RVC v2 → Mix fiel ao instrumental."
+                subtitle = "Pipeline neural real: Demucs → Pitch F0 (RMVPE) → RVC v2 → Mix fiel ao instrumental."
             )
+        }
+        if (!state.serverConnected) {
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF1F1936)),
+                    border = BorderStroke(1.dp, StudioViolet.copy(alpha = 0.6f))
+                ) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Motor de IA pronto para ativar em 1 clique", color = StudioTextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                        Text(
+                            "Sem servidor local e sem modelos ONNX (~600 MB–1 GB) no celular, você pode usar o Google Colab GPU GRÁTIS (NVIDIA T4) sem instalar nada no computador.",
+                            color = StudioTextSecondary,
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp
+                        )
+                        Button(
+                            onClick = onOpenColabGpu,
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.buttonColors(containerColor = StudioAmber, contentColor = Color(0xFF1A1200)),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Abrir GPU Grátis (Google Colab)", fontWeight = FontWeight.Bold)
+                        }
+                        TextButton(onClick = onPickOnnxModel, modifier = Modifier.fillMaxWidth()) {
+                            Text("Ou importar modelo .onnx para o celular", color = StudioVioletLight, fontSize = 12.sp)
+                        }
+                    }
+                }
+            }
         }
         item {
             StudioCardContainer {
                 SummaryRow("Música", state.importedSong?.displayName ?: "Não selecionada")
                 Spacer(Modifier.height(6.dp))
-                SummaryRow("Voz", selectedVoice?.name ?: "Não selecionada")
+                SummaryRow("Voz", selectedVoiceName ?: "Não selecionada")
                 Spacer(Modifier.height(6.dp))
                 SummaryRow("Separação", state.separatorModel)
                 Spacer(Modifier.height(6.dp))
@@ -696,11 +801,7 @@ private fun ConvertTab(
                         trackColor = Color(0xFF0E111A)
                     )
                     Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = "${(activeJob.progress * 100).toInt()}% • Status: ${activeJob.status}",
-                        color = StudioTextSecondary,
-                        fontSize = 12.sp
-                    )
+                    Text("${(activeJob.progress * 100).toInt()}% • Status: ${activeJob.status}", color = StudioTextSecondary, fontSize = 12.sp)
                     if (isRunning) {
                         Spacer(Modifier.height(10.dp))
                         OutlinedButton(onClick = onCancelConversion, modifier = Modifier.fillMaxWidth()) {
@@ -751,12 +852,13 @@ private fun ListenTab(
         item {
             SectionHeader(
                 title = "Ouvir e Comparar",
-                subtitle = "Alterne em tempo real entre Original, Convertida, Instrumental e Voz isolada sem perder a sincronização."
+                subtitle = "Forma de onda real da música importada com troca A/B sincronizada entre stems."
             )
         }
         item {
             StudioCardContainer {
                 WaveformBarPreview(
+                    bars = state.waveformBars,
                     progress = progress,
                     isConverted = state.activeStem == StemTrack.CONVERTED || state.activeStem == StemTrack.VOCAL_CONVERTED,
                     modifier = Modifier
@@ -797,44 +899,22 @@ private fun ListenTab(
             }
         }
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                StemButton(
-                    track = StemTrack.ORIGINAL,
-                    selected = state.activeStem == StemTrack.ORIGINAL,
-                    enabled = state.importedSong != null,
-                    modifier = Modifier.weight(1f),
-                    onClick = { onSwitchStem(StemTrack.ORIGINAL) }
-                )
-                StemButton(
-                    track = StemTrack.CONVERTED,
-                    selected = state.activeStem == StemTrack.CONVERTED,
-                    enabled = state.downloadedStems.containsKey(StemTrack.CONVERTED),
-                    modifier = Modifier.weight(1f),
-                    onClick = { onSwitchStem(StemTrack.CONVERTED) }
-                )
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                StemButton(StemTrack.ORIGINAL, state.activeStem == StemTrack.ORIGINAL, state.importedSong != null, Modifier.weight(1f)) {
+                    onSwitchStem(StemTrack.ORIGINAL)
+                }
+                StemButton(StemTrack.CONVERTED, state.activeStem == StemTrack.CONVERTED, state.downloadedStems.containsKey(StemTrack.CONVERTED), Modifier.weight(1f)) {
+                    onSwitchStem(StemTrack.CONVERTED)
+                }
             }
             Spacer(Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                StemButton(
-                    track = StemTrack.INSTRUMENTAL,
-                    selected = state.activeStem == StemTrack.INSTRUMENTAL,
-                    enabled = state.downloadedStems.containsKey(StemTrack.INSTRUMENTAL),
-                    modifier = Modifier.weight(1f),
-                    onClick = { onSwitchStem(StemTrack.INSTRUMENTAL) }
-                )
-                StemButton(
-                    track = StemTrack.VOCAL_CONVERTED,
-                    selected = state.activeStem == StemTrack.VOCAL_CONVERTED,
-                    enabled = state.downloadedStems.containsKey(StemTrack.VOCAL_CONVERTED),
-                    modifier = Modifier.weight(1f),
-                    onClick = { onSwitchStem(StemTrack.VOCAL_CONVERTED) }
-                )
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                StemButton(StemTrack.INSTRUMENTAL, state.activeStem == StemTrack.INSTRUMENTAL, state.downloadedStems.containsKey(StemTrack.INSTRUMENTAL), Modifier.weight(1f)) {
+                    onSwitchStem(StemTrack.INSTRUMENTAL)
+                }
+                StemButton(StemTrack.VOCAL_CONVERTED, state.activeStem == StemTrack.VOCAL_CONVERTED, state.downloadedStems.containsKey(StemTrack.VOCAL_CONVERTED), Modifier.weight(1f)) {
+                    onSwitchStem(StemTrack.VOCAL_CONVERTED)
+                }
             }
         }
         state.activeJob?.metrics?.get("instrumental_preservation_corr")?.let { corr ->
@@ -856,9 +936,12 @@ private fun ExportTab(
     state: MainUiState,
     onExportMp3: () -> Unit,
     onExportWav24: () -> Unit,
-    onExportWav16: () -> Unit
+    onExportWav16: () -> Unit,
+    onExportLocalRecording: () -> Unit
 ) {
     val completed = state.activeJob?.status == "completed"
+    val hasLocalRec = state.localVoices.any { it.samples.isNotEmpty() }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -896,19 +979,19 @@ private fun ExportTab(
                 onClick = onExportWav16
             )
         }
-        state.lastExportMessage?.let { msg ->
+        if (hasLocalRec) {
             item {
-                BannerCard(text = msg, accent = StudioEmerald, onDismiss = {})
-            }
-        }
-        if (!completed) {
-            item {
-                Text(
-                    "Conclua uma conversão na aba Converter para habilitar a exportação.",
-                    color = StudioTextSecondary,
-                    fontSize = 13.sp
+                ExportOptionCard(
+                    title = "Minha Última Gravação (WAV Offline)",
+                    subtitle = "Salva a amostra gravada localmente no microfone em Music/VozMusica.",
+                    enabled = !state.isExporting,
+                    primary = false,
+                    onClick = onExportLocalRecording
                 )
             }
+        }
+        state.lastExportMessage?.let { msg ->
+            item { BannerCard(text = msg, accent = StudioEmerald, onDismiss = {}) }
         }
     }
 }
@@ -931,9 +1014,7 @@ private fun ExportOptionCard(
                 onClick = onClick,
                 enabled = enabled,
                 modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = if (primary) StudioViolet else StudioBorder
-                ),
+                colors = ButtonDefaults.buttonColors(containerColor = if (primary) StudioViolet else StudioBorder),
                 shape = RoundedCornerShape(12.dp)
             ) {
                 Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -977,18 +1058,22 @@ private fun StemButton(
 
 @Composable
 private fun WaveformBarPreview(
+    bars: List<Float>,
     progress: Float,
     isConverted: Boolean,
     modifier: Modifier = Modifier
 ) {
     val activeColor = if (isConverted) StudioVioletLight else StudioAmber
     Canvas(modifier = modifier) {
-        val barCount = 52
+        val barCount = if (bars.isNotEmpty()) bars.size else 52
         val gap = 4f
-        val barWidth = (size.width - gap * (barCount - 1)) / barCount
+        val barWidth = ((size.width - gap * (barCount - 1)) / barCount).coerceAtLeast(1f)
         for (i in 0 until barCount) {
-            val phase = i * 0.42
-            val normAmp = (0.25f + 0.7f * abs(sin(phase)).toFloat())
+            val normAmp = if (bars.isNotEmpty()) {
+                bars[i].coerceIn(0.08f, 1.0f)
+            } else {
+                0.22f + 0.55f * abs(sin(i * 0.42)).toFloat()
+            }
             val barH = size.height * normAmp
             val x = i * (barWidth + gap)
             val y = (size.height - barH) / 2f
@@ -1013,10 +1098,7 @@ private fun LabeledSlider(
     onValueChange: (Float) -> Unit
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(title, color = StudioTextPrimary, fontSize = 13.sp)
             Text(valueLabel, color = StudioVioletLight, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         }
@@ -1032,19 +1114,9 @@ private fun LabeledSlider(
 
 @Composable
 private fun SummaryRow(label: String, value: String) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         Text(label, color = StudioTextSecondary, fontSize = 13.sp)
-        Text(
-            text = value,
-            color = StudioTextPrimary,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        Text(value, color = StudioTextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -1065,9 +1137,7 @@ private fun StudioCardContainer(content: @Composable () -> Unit) {
         colors = CardDefaults.cardColors(containerColor = StudioCard),
         border = BorderStroke(1.dp, StudioBorder)
     ) {
-        Box(modifier = Modifier.padding(16.dp)) {
-            content()
-        }
+        Box(modifier = Modifier.padding(16.dp)) { content() }
     }
 }
 
@@ -1081,12 +1151,7 @@ private fun BannerCard(text: String, accent: Color, onDismiss: () -> Unit) {
         color = accent.copy(alpha = 0.14f),
         border = BorderStroke(1.dp, accent.copy(alpha = 0.45f))
     ) {
-        Text(
-            text = text,
-            color = StudioTextPrimary,
-            fontSize = 12.sp,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
-        )
+        Text(text = text, color = StudioTextPrimary, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp))
     }
 }
 
@@ -1095,7 +1160,10 @@ private fun ServerConfigDialog(
     currentUrl: String,
     currentApiKey: String,
     deviceSummary: String,
+    localModelsSummary: String,
     missingComponents: List<String>,
+    onOpenColab: () -> Unit,
+    onImportOnnx: () -> Unit,
     onDismiss: () -> Unit,
     onSave: (String, String) -> Unit,
     onRefresh: () -> Unit
@@ -1108,12 +1176,21 @@ private fun ServerConfigDialog(
         containerColor = StudioSurface,
         title = { Text("Motor de IA (Local / Nuvem)", color = StudioTextPrimary) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(deviceSummary, color = StudioTextSecondary, fontSize = 12.sp)
+                Text(localModelsSummary, color = StudioAmber, fontSize = 11.sp)
+                OutlinedButton(onClick = onOpenColab, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Abrir GPU Grátis (Colab)")
+                }
+                OutlinedButton(onClick = onImportOnnx, modifier = Modifier.fillMaxWidth()) {
+                    Text("Importar modelo .onnx local")
+                }
                 OutlinedTextField(
                     value = url,
                     onValueChange = { url = it },
-                    label = { Text("URL do Servidor GPU") },
+                    label = { Text("URL do Servidor GPU / Colab") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -1126,7 +1203,7 @@ private fun ServerConfigDialog(
                 )
                 if (missingComponents.isNotEmpty()) {
                     Text(
-                        text = "Componentes pendentes no servidor:\n• " + missingComponents.joinToString("\n• "),
+                        text = "Pendentes no servidor:\n• " + missingComponents.joinToString("\n• "),
                         color = StudioAmber,
                         fontSize = 11.sp
                     )
@@ -1134,14 +1211,10 @@ private fun ServerConfigDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = { onRefresh(); onDismiss() }) {
-                Text("Testar")
-            }
+            TextButton(onClick = { onRefresh(); onDismiss() }) { Text("Testar") }
         },
         confirmButton = {
-            Button(onClick = { onSave(url, key) }) {
-                Text("Salvar")
-            }
+            Button(onClick = { onSave(url, key) }) { Text("Salvar") }
         }
     )
 }

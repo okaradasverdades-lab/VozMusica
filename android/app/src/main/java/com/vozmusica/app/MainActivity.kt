@@ -1,7 +1,9 @@
 package com.vozmusica.app
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -13,6 +15,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.vozmusica.app.ui.COLAB_NOTEBOOK_URL
 import com.vozmusica.app.ui.MainViewModel
 import com.vozmusica.app.ui.VozMusicaScreen
 import com.vozmusica.app.ui.theme.VozMusicaTheme
@@ -30,58 +33,50 @@ class MainActivity : ComponentActivity() {
 
                 val songPicker = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.OpenDocument()
-                ) { uri ->
-                    if (uri != null) vm.onSongSelected(uri)
-                }
+                ) { uri -> if (uri != null) vm.onSongSelected(uri) }
 
                 val voiceSamplePicker = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.OpenDocument()
-                ) { uri ->
-                    if (uri != null) vm.onVoiceSamplePicked(uri)
-                }
+                ) { uri -> if (uri != null) vm.onVoiceSamplePicked(uri) }
 
                 val voiceModelPicker = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.OpenDocument()
-                ) { uri ->
-                    if (uri != null) vm.onVoiceModelPicked(uri)
-                }
+                ) { uri -> if (uri != null) vm.onVoiceModelPicked(uri) }
+
+                val onnxModelPicker = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.OpenDocument()
+                ) { uri -> if (uri != null) vm.onOnnxModelPicked(uri) }
 
                 val micPermissionLauncher = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.RequestPermission()
-                ) { granted ->
-                    if (granted) vm.toggleRecording()
-                }
+                ) { granted -> if (granted) vm.toggleRecording() }
 
                 val storagePermissionLauncher = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.RequestPermission()
-                ) { _ ->
-                    // MediaStore no API 29+ não requer permissão; API <= 28 já foi solicitada.
-                }
+                ) { _ -> }
 
                 VozMusicaScreen(
                     state = state,
                     onSelectTab = vm::selectTab,
-                    onPickSong = {
-                        songPicker.launch(arrayOf("audio/*"))
-                    },
+                    onPickSong = { songPicker.launch(arrayOf("audio/*")) },
                     onCreateVoice = vm::createVoiceProfile,
                     onSelectVoice = vm::selectVoice,
+                    onDeleteLocalVoice = vm::deleteLocalVoice,
+                    onPlayLocalSample = vm::playLocalSample,
                     onToggleRecord = {
                         val hasMic = ContextCompat.checkSelfPermission(
                             this,
                             Manifest.permission.RECORD_AUDIO
                         ) == PackageManager.PERMISSION_GRANTED
-                        if (hasMic) {
-                            vm.toggleRecording()
-                        } else {
-                            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                        }
+                        if (hasMic) vm.toggleRecording()
+                        else micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                     },
-                    onPickVoiceSample = {
-                        voiceSamplePicker.launch(arrayOf("audio/*"))
-                    },
-                    onPickVoiceModel = {
-                        voiceModelPicker.launch(arrayOf("*/*"))
+                    onPickVoiceSample = { voiceSamplePicker.launch(arrayOf("audio/*")) },
+                    onPickVoiceModel = { voiceModelPicker.launch(arrayOf("*/*")) },
+                    onPickOnnxModel = { onnxModelPicker.launch(arrayOf("*/*")) },
+                    onOpenColabGpu = {
+                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(COLAB_NOTEBOOK_URL))
+                        startActivity(intent)
                     },
                     onPitchChange = vm::setPitchShift,
                     onIndexRateChange = vm::setIndexRate,
@@ -105,6 +100,10 @@ class MainActivity : ComponentActivity() {
                         ensureLegacyWritePermission { storagePermissionLauncher.launch(it) }
                         vm.exportResult("wav_16", "wav", "audio/wav", "WAV 16-bit")
                     },
+                    onExportLocalRecording = {
+                        ensureLegacyWritePermission { storagePermissionLauncher.launch(it) }
+                        vm.exportLatestLocalRecording()
+                    },
                     onSaveServerConfig = vm::updateServerConfig,
                     onRefreshServer = vm::refreshServerStatus,
                     onDismissMessages = vm::clearMessages
@@ -119,9 +118,7 @@ class MainActivity : ComponentActivity() {
                 this,
                 Manifest.permission.WRITE_EXTERNAL_STORAGE
             ) == PackageManager.PERMISSION_GRANTED
-            if (!granted) {
-                request(Manifest.permission.WRITE_EXTERNAL_STORAGE)
-            }
+            if (!granted) request(Manifest.permission.WRITE_EXTERNAL_STORAGE)
         }
     }
 }

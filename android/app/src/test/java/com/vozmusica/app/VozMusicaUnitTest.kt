@@ -1,6 +1,7 @@
 package com.vozmusica.app
 
 import com.vozmusica.app.audio.AudioUriHelper
+import com.vozmusica.app.audio.LocalAudioAnalyzer
 import com.vozmusica.app.audio.WavRecorder
 import com.vozmusica.app.data.remote.ApiClientFactory
 import org.junit.Assert.assertEquals
@@ -8,6 +9,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 import java.io.RandomAccessFile
+import kotlin.math.PI
+import kotlin.math.sin
 
 class VozMusicaUnitTest {
 
@@ -22,6 +25,22 @@ class VozMusicaUnitTest {
     fun durationFormattingIsAccurate() {
         assertEquals("0:00", AudioUriHelper.formatDuration(0L))
         assertEquals("3:45", AudioUriHelper.formatDuration(225_000L))
+    }
+
+    @Test
+    fun noteConversionAndYinF0WorkAccurately() {
+        assertEquals("A4", LocalAudioAnalyzer.hzToNoteName(440.0))
+        assertEquals("A3", LocalAudioAnalyzer.hzToNoteName(220.0))
+
+        val sr = 44100
+        val durSec = 1.0
+        val samples = FloatArray((sr * durSec).toInt()) { i ->
+            (0.5 * sin(2.0 * PI * 220.0 * i / sr)).toFloat()
+        }
+        val f0 = LocalAudioAnalyzer.estimateF0ContourYin(samples, sr)
+        assertTrue("Esperava frames voiced detectados", f0.isNotEmpty())
+        val median = f0.sorted()[f0.size / 2]
+        assertTrue("Esperava ~220 Hz, obtido $median", kotlin.math.abs(median - 220.0) < 8.0)
     }
 
     @Test

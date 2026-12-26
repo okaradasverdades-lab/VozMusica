@@ -6,10 +6,20 @@ Sem redes sociais, sem streaming, sem anúncios e sem processamento simulado.
 
 ## Download Direto do APK (Android 5.0–16)
 
-- **[Baixar VozMusica-1.0.0-debug.apk (41 MB)](https://github.com/okaradasverdades-lab/VozMusica/raw/main/releases/VozMusica-1.0.0-debug.apk)**
-- **Página do arquivo**: [releases/VozMusica-1.0.0-debug.apk](https://github.com/okaradasverdades-lab/VozMusica/blob/main/releases/VozMusica-1.0.0-debug.apk)
-- **SHA-256**: `d154a6541ced79590c177951e8d1333cf6f53a719383e721982ddbfeba366574`
+- **[Baixar VozMusica-1.1.0-debug.apk (41 MB)](https://github.com/okaradasverdades-lab/VozMusica/raw/main/releases/VozMusica-1.1.0-debug.apk)**
+- **Ativar GPU Grátis em 1 Clique (Google Colab T4)**: [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/okaradasverdades-lab/VozMusica/blob/main/colab/VozMusica_Servidor_GPU_Gratis.ipynb)
+- **Versão anterior**: [releases/VozMusica-1.0.0-debug.apk](https://github.com/okaradasverdades-lab/VozMusica/blob/main/releases/VozMusica-1.0.0-debug.apk)
 - **Arquiteturas**: universal (`arm64-v8a`, `armeabi-v7a`, `x86_64`)
+
+## O que roda 100% offline no celular (sem servidor)
+- Importar músicas e extrair **forma de onda real** (`MediaExtractor` + `MediaCodec`)
+- Criar e gerenciar perfis de voz locais (`LocalVoiceStore`)
+- Gravar voz real em **WAV 44.1 kHz / 16-bit** com medidor RMS e alerta de clipping
+- Analisar **qualidade vocal e extensão/tom (F0 YIN, nota musical, SNR, RMS)** diretamente no celular
+- Ouvir gravações e exportar WAV local para `Music/VozMusica`
+- Importar e verificar modelos neurais **`.onnx`** locais via **ONNX Runtime Mobile**
+
+*(Para separação neural **Demucs** + conversão **RVC v2** completa com qualidade de estúdio, use o notebook gratuito do **Google Colab GPU T4** acima ou o Docker em `backend/`.)*
 
 ## Estrutura do Projeto
 
